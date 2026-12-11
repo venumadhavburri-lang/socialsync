@@ -2,15 +2,28 @@
 "use client";
 
 import { useEffect, useState, useRef } from "react";
+import { useRouter } from "next/navigation";
+import {
+  FaFacebookF,
+  FaInstagram,
+  FaYoutube,
+  FaLinkedinIn,
+} from "react-icons/fa";
+
+import { FaXTwitter } from "react-icons/fa6";
+import { supabase } from "./lib/supabase";
+import { SiThreads } from "react-icons/si";
+
 
 const platforms = [
-  { name: "Facebook", icon: "f", color: "bg-blue-600", type: "Meta" },
-  { name: "Instagram", icon: "◎", color: "bg-pink-600", type: "Meta" },
-  { name: "X (Twitter)", icon: "𝕏", color: "bg-black", type: "Social" },
-  { name: "Threads", icon: "@", color: "bg-gray-800", type: "Social" },
-  { name: "YouTube", icon: "▶", color: "bg-red-600", type: "Video" },
-  { name: "LinkedIn", icon: "in", color: "bg-sky-700", type: "Professional" },
+  { name: "Facebook", icon: <FaFacebookF />, color: "bg-blue-600", type: "Meta" },
+  { name: "Instagram", icon: <FaInstagram />, color: "bg-pink-600", type: "Meta" },
+  { name: "X (Twitter)", icon: <FaXTwitter />, color: "bg-black", type: "Social" },
+  { name: "Threads", icon: <SiThreads />, color: "bg-gray-800", type: "Social" },
+  { name: "YouTube", icon: <FaYoutube />, color: "bg-red-600", type: "Video" },
+  { name: "LinkedIn", icon: <FaLinkedinIn />, color: "bg-sky-700", type: "Professional" },
 ];
+
 
 const navigation = [
   { name: "Overview", icon: "▦" },
@@ -23,6 +36,25 @@ const navigation = [
 ];
 
 export default function Home() {
+  const router = useRouter();
+  const [authChecked, setAuthChecked] = useState(false);
+  const [currentUserId, setCurrentUserId] = useState<string | null>(null);
+  useEffect(() => {
+  async function testSupabase() {
+    const { error } = await supabase
+      .from("posts")
+      .select("*")
+      .limit(1);
+
+    if (error) {
+      console.log("Supabase connection test:", error.message);
+    } else {
+      console.log("Supabase connected successfully!");
+    }
+  }
+
+  testSupabase();
+}, []);
   const [activePage, setActivePage] = useState("Overview");
   const [showComposer, setShowComposer] = useState(false);
   const [caption, setCaption] = useState("");
@@ -33,23 +65,116 @@ const [scheduledTime, setScheduledTime] = useState("10:00");
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 const [selectedFile, setSelectedFile] = useState<File | null>(null);
 const [mediaPreview, setMediaPreview] = useState("");
+const [existingMediaName, setExistingMediaName] = useState("");
 const [selectedPlatforms, setSelectedPlatforms] = useState<string[]>([]);
+const [connectedPlatforms, setConnectedPlatforms] = useState<string[]>([]);
 const [platformCaptions, setPlatformCaptions] = useState<Record<string, string>>({});
 const [savedPosts, setSavedPosts] = useState<any[]>([]);
+const [searchTerm, setSearchTerm] = useState("");
+const [postFilter, setPostFilter] = useState("All");
+const filteredPosts = savedPosts.filter((post: any) => {
+  const matchesSearch = (post.caption || "")
+    .toLowerCase()
+    .includes(searchTerm.toLowerCase());
+
+  const matchesFilter =
+    postFilter === "All" || post.status === postFilter;
+
+  return matchesSearch && matchesFilter;
+});
 const [calendarMonth, setCalendarMonth] = useState(new Date(2026, 11, 10));
 const [selectedCalendarDate, setSelectedCalendarDate] = useState(new Date(2026, 11, 10));
 const [editingPostId, setEditingPostId] = useState<number | null>(null);
 useEffect(() => {
-    const today = new Date();
+  const today = new Date();
   setCalendarMonth(today);
   setSelectedCalendarDate(today);
-  const storedPosts = localStorage.getItem("socialsync_posts");
-
-  if (storedPosts) {
-    setSavedPosts(JSON.parse(storedPosts));
-  }
 }, []);
 
+useEffect(() => {
+  if (!currentUserId) return;
+
+  
+async function loadPosts() {
+  const { data, error } = await supabase
+    .from("posts")
+    .select("*")
+    .eq("user_id", currentUserId)
+    .order("created_at", { ascending: false });
+
+  if (error) {
+    setNotice("Could not load posts: " + error.message);
+    return;
+  }
+
+  const formattedPosts = await Promise.all(
+    (data || []).map(async (post: any) => {
+      const scheduled = post.scheduled_at
+        ? new Date(post.scheduled_at)
+        : null;
+
+      let mediaUrl = "";
+
+      // Generate a temporary secure URL for private media.
+      if (post.media_url) {
+        const { data: signedData, error: signedError } =
+          await supabase.storage
+            .from("socialsync-media")
+            .createSignedUrl(post.media_url, 60 * 60);
+
+        if (signedError) {
+          console.error("Could not create media URL:", signedError.message);
+        } else {
+          mediaUrl = signedData.signedUrl;
+        }
+      }
+
+      return {
+        id: Number(post.local_id),
+        caption: post.caption || "",
+        platforms: post.platforms || [],
+        platformCaptions: post.platform_captions || {},
+        mediaName: post.media_name || "",
+        mediaPath: post.media_url || "",
+        mediaUrl,
+        createdAt: post.created_at,
+        scheduledDate: scheduled
+          ? `${scheduled.getFullYear()}-${String(scheduled.getMonth() + 1).padStart(2, "0")}-${String(scheduled.getDate()).padStart(2, "0")}`
+          : "",
+        scheduledTime: scheduled
+          ? `${String(scheduled.getHours()).padStart(2, "0")}:${String(scheduled.getMinutes()).padStart(2, "0")}`
+          : "10:00",
+        status:
+          post.status === "scheduled" ? "Scheduled" : "Draft",
+      };
+    })
+  );
+
+  setSavedPosts(formattedPosts);
+
+  localStorage.setItem(
+    "socialsync_posts",
+    JSON.stringify(formattedPosts)
+  );
+}
+
+
+  loadPosts();
+}, [currentUserId]);
+useEffect(() => {
+  async function checkAuth() {
+    const { data: { session } } = await supabase.auth.getSession();
+
+    if (!session) {
+      router.replace("/login");
+      return;
+    }
+setCurrentUserId(session.user.id);
+    setAuthChecked(true);
+  }
+
+  checkAuth();
+}, [router]);
 function getCalendarDays() {
   const year = calendarMonth.getFullYear();
   const month = calendarMonth.getMonth();
@@ -72,18 +197,106 @@ function changeCalendarMonth(direction: number) {
     )
   );
 }
-function savePost() {
+
+async function savePost(isDraft = false) {
+  if (!isDraft && scheduledDate) {
+    const selectedDateTime = new Date(
+      `${scheduledDate}T${scheduledTime}`
+    );
+
+    if (selectedDateTime <= new Date()) {
+      setNotice("Please select a future date and time.");
+      return;
+    }
+  }
+
+  if (!currentUserId) {
+    setNotice("Please log in again.");
+    return;
+  }
+
+  const postId = editingPostId ?? Date.now();
+
+  let mediaPath: string | null = null;
+  let mediaName = selectedFile?.name || "";
+
+  // Preserve existing media when editing without selecting a new file.
+  if (!selectedFile && editingPostId !== null) {
+    const { data: existingPost, error: fetchError } = await supabase
+      .from("posts")
+      .select("media_url, media_name")
+      .eq("user_id", currentUserId)
+      .eq("local_id", String(postId))
+      .maybeSingle();
+
+    if (fetchError) {
+      setNotice("Could not load existing media: " + fetchError.message);
+      return;
+    }
+
+    mediaPath = existingPost?.media_url || null;
+    mediaName = existingPost?.media_name || "";
+  }
+
+  // Upload newly selected media.
+  if (selectedFile) {
+    const safeFileName = selectedFile.name.replace(
+      /[^a-zA-Z0-9._-]/g,
+      "_"
+    );
+
+    const filePath = `${currentUserId}/${postId}-${Date.now()}-${safeFileName}`;
+
+    const { data: uploadData, error: uploadError } =
+      await supabase.storage
+        .from("socialsync-media")
+        .upload(filePath, selectedFile);
+
+    if (uploadError) {
+      setNotice("Media upload failed: " + uploadError.message);
+      return;
+    }
+
+    mediaPath = uploadData.path;
+  }
+
   const newPost = {
-  id: editingPostId ?? Date.now(),
-  caption,
-  platforms: selectedPlatforms,
-  platformCaptions,
-  mediaName: selectedFile?.name || "",
-  createdAt: new Date().toLocaleString(),
-  scheduledDate,
-  scheduledTime,
-  status: scheduledDate ? "Scheduled" : "Draft",
-};
+    id: postId,
+    caption,
+    platforms: selectedPlatforms,
+    platformCaptions,
+    mediaName,
+    mediaPath,
+    createdAt: new Date().toLocaleString(),
+    scheduledDate,
+    scheduledTime,
+    status: !isDraft && scheduledDate ? "Scheduled" : "Draft",
+  };
+
+  const { error } = await supabase.from("posts").upsert(
+    {
+      user_id: currentUserId,
+      local_id: String(newPost.id),
+      caption: newPost.caption,
+      platforms: newPost.platforms,
+      platform_captions: newPost.platformCaptions,
+      media_name: newPost.mediaName,
+      media_url: mediaPath,
+      status: newPost.status.toLowerCase(),
+      scheduled_at:
+        newPost.status === "Scheduled"
+          ? new Date(
+              `${newPost.scheduledDate}T${newPost.scheduledTime}`
+            ).toISOString()
+          : null,
+    },
+    { onConflict: "user_id,local_id" }
+  );
+
+  if (error) {
+    setNotice("Database save failed: " + error.message);
+    return;
+  }
 
   let updatedPosts;
 
@@ -101,31 +314,58 @@ function savePost() {
   );
 
   setSavedPosts(updatedPosts);
+
   setNotice(
     editingPostId !== null
-      ? "Draft updated successfully!"
+      ? "Post updated successfully!"
       : "Post saved successfully!"
   );
 
   setEditingPostId(null);
   setScheduledDate("");
-setScheduledTime("10:00");
+  setScheduledTime("10:00");
+  setSelectedFile(null);
+  setMediaPreview("");
+  if (fileInputRef.current) {
+    fileInputRef.current.value = "";
+  }
   setShowPreview(false);
 }
-
 
 function editPost(post: any) {
   setEditingPostId(post.id);
   setCaption(post.caption || "");
   setSelectedPlatforms(post.platforms || []);
   setPlatformCaptions(post.platformCaptions || {});
+  setSelectedFile(null);
+setMediaPreview(post.mediaUrl || "");
+setExistingMediaName(post.mediaName || "");
+setScheduledDate(post.scheduledDate || "");
+setScheduledTime(post.scheduledTime || "10:00");
   setShowPreview(false);
   setNotice("");
   setActivePage("Create Post");
   setShowComposer(true);
 }
 
-    function deletePost(postId: number) {
+
+async function deletePost(postId: number) {
+  if (!currentUserId) {
+    setNotice("Please log in again.");
+    return;
+  }
+
+  const { error } = await supabase
+    .from("posts")
+    .delete()
+    .eq("user_id", currentUserId)
+    .eq("local_id", String(postId));
+
+  if (error) {
+    setNotice("Delete failed: " + error.message);
+    return;
+  }
+
   const updatedPosts = savedPosts.filter(
     (post: any) => post.id !== postId
   );
@@ -136,8 +376,9 @@ function editPost(post: any) {
   );
 
   setSavedPosts(updatedPosts);
-  setNotice("Draft deleted successfully!");
+  setNotice("Post deleted successfully!");
 }
+
  function openComposer() { 
 setActivePage("Create Post");
   setShowComposer(true);
@@ -156,6 +397,15 @@ function handleFileChange(event: React.ChangeEvent<HTMLInputElement>) {
   setSelectedFile(file);
   setMediaPreview(URL.createObjectURL(file));
   setNotice("");
+}
+if (!authChecked) {
+  return (
+    <div className="flex min-h-screen items-center justify-center">
+      <p className="text-lg font-semibold text-slate-600">
+        Checking login...
+      </p>
+    </div>
+  );
 }
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
@@ -197,21 +447,23 @@ function handleFileChange(event: React.ChangeEvent<HTMLInputElement>) {
               </button>
             ))}
           </nav>
+          <button
+  onClick={async () => {
+    const { error } = await supabase.auth.signOut();
 
-          <div className="mt-auto rounded-2xl bg-slate-900 p-4 text-white">
-            <p className="font-semibold">SocialSync Free</p>
-            <p className="mt-1 text-xs text-slate-400">
-              Your social media workspace
-            </p>
-            <div className="mt-4 h-1.5 rounded-full bg-slate-700">
-              <div className="h-1.5 w-1/4 rounded-full bg-blue-400" />
-            </div>
-            <p className="mt-2 text-xs text-slate-400">
-              Development preview
-            </p>
-          </div>
+    if (error) {
+      setNotice(error.message);
+      return;
+    }
+
+    router.replace("/login");
+  }}
+  className="mt-6 flex w-full items-center gap-3 rounded-xl px-4 py-3 text-left text-sm font-medium text-red-600 transition hover:bg-red-50"
+>
+  <span className="text-lg">↪</span>
+  Logout
+</button>
         </aside>
-
         {/* MAIN CONTENT */}
         <main className="min-w-0 flex-1 p-5 md:p-9">
           <header className="mb-9 flex flex-wrap items-center justify-between gap-4">
@@ -338,13 +590,13 @@ function handleFileChange(event: React.ChangeEvent<HTMLInputElement>) {
     </div>
   ) : (
     <div className="space-y-3">
-      {savedPosts.map((post: any) => (
+{savedPosts.map((post: any) => (
         <div
           key={post.id}
           className="rounded-xl border border-slate-200 p-4"
         >
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-            <span className="rounded-full bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-700">
+            <span className="rounded-full px-3 py-1 text-xs font-semibold bg-blue-50 text-blue-700">
               {post.status}
             </span>
             <span className="text-xs text-slate-500">
@@ -428,7 +680,25 @@ function handleFileChange(event: React.ChangeEvent<HTMLInputElement>) {
         {savedPosts.length} Posts
       </span>
     </div>
+<div className="my-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
+  <input
+    type="text"
+    placeholder="Search posts by caption..."
+    value={searchTerm}
+    onChange={(e) => setSearchTerm(e.target.value)}
+    className="w-full rounded-lg border border-slate-300 px-4 py-3"
+  />
 
+  <select
+    value={postFilter}
+    onChange={(e) => setPostFilter(e.target.value)}
+    className="w-full rounded-lg border border-slate-300 px-4 py-3"
+  >
+    <option value="All">All Posts</option>
+    <option value="Draft">Drafts</option>
+    <option value="Scheduled">Scheduled</option>
+  </select>
+</div>
     {savedPosts.length === 0 ? (
       <div className="py-12 text-center">
         <p className="font-semibold">No posts created yet</p>
@@ -444,7 +714,7 @@ function handleFileChange(event: React.ChangeEvent<HTMLInputElement>) {
       </div>
     ) : (
       <div className="space-y-4">
-        {savedPosts.map((post: any) => (
+{filteredPosts.map((post: any) => (
           <div
             key={post.id}
             className="rounded-xl border border-slate-200 p-4"
@@ -461,6 +731,25 @@ function handleFileChange(event: React.ChangeEvent<HTMLInputElement>) {
             <p className="mt-3 text-sm text-slate-800">
               {post.caption}
             </p>
+
+{post.mediaUrl && (
+  <div className="mt-4">
+    {/\.(mp4|webm|ogg|mov|m4v)$/i.test(post.mediaName || "") ? (
+      <video
+        src={post.mediaUrl}
+        controls
+        className="max-h-80 w-full rounded-xl object-contain"
+      />
+    ) : (
+      <img
+        src={post.mediaUrl}
+        alt="Post media"
+        className="max-h-80 w-full rounded-xl object-contain"
+      />
+    )}
+  </div>
+)}
+
 
             <p className="mt-2 text-xs text-slate-500">
               Platforms: {post.platforms?.join(", ") || "None selected"}
@@ -577,9 +866,39 @@ function handleFileChange(event: React.ChangeEvent<HTMLInputElement>) {
       <h3 className="font-bold">
         Selected Date: {selectedCalendarDate.toLocaleDateString()}
       </h3>
-      <p className="mt-2 text-sm text-slate-500">
-        No scheduled posts yet. Your saved drafts are available in All Posts.
-      </p>
+<div className="mt-3 space-y-3">
+  {savedPosts.filter((post: any) => {
+    const date = selectedCalendarDate;
+    const selectedDate =
+      `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+
+    return post.status === "Scheduled" && post.scheduledDate === selectedDate;
+  }).length === 0 ? (
+    <p className="text-sm text-slate-500">
+      No scheduled posts for this date.
+    </p>
+  ) : (
+    savedPosts
+      .filter((post: any) => {
+        const date = selectedCalendarDate;
+        const selectedDate =
+          `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+
+        return post.status === "Scheduled" && post.scheduledDate === selectedDate;
+      })
+      .map((post: any) => (
+        <div key={post.id} className="rounded-xl border border-blue-200 bg-blue-50 p-4">
+          <p className="font-semibold">{post.caption}</p>
+          <p className="mt-2 text-sm text-slate-600">
+            Time: {post.scheduledTime}
+          </p>
+          <p className="text-sm text-slate-600">
+            Platforms: {post.platforms.join(", ")}
+          </p>
+        </div>
+      ))
+  )}
+</div>
     </div>
   </section>
 )}
@@ -637,8 +956,23 @@ function handleFileChange(event: React.ChangeEvent<HTMLInputElement>) {
                       </p>
                     )}
                   
+
 <button
-  onClick={() => {
+  onClick={async () => {
+    const { error } = await supabase
+      .from("posts")
+      .update({
+        status: "draft",
+        scheduled_at: null,
+      })
+      .eq("user_id", currentUserId)
+      .eq("local_id", String(post.id));
+
+    if (error) {
+      setNotice("Could not cancel schedule: " + error.message);
+      return;
+    }
+
     const updatedPosts = savedPosts.map((item: any) =>
       item.id === post.id
         ? {
@@ -650,12 +984,24 @@ function handleFileChange(event: React.ChangeEvent<HTMLInputElement>) {
         : item
     );
 
-    localStorage.setItem("socialsync_posts", JSON.stringify(updatedPosts));
+    localStorage.setItem(
+      "socialsync_posts",
+      JSON.stringify(updatedPosts)
+    );
+
     setSavedPosts(updatedPosts);
+    setNotice("Schedule cancelled successfully!");
   }}
   className="mt-3 rounded-lg bg-red-50 px-4 py-2 text-sm font-semibold text-red-600 hover:bg-red-100"
 >
   Cancel Schedule
+</button>
+
+<button
+  onClick={() => editPost(post)}
+  className="mt-3 rounded-lg bg-blue-50 px-4 py-2 text-sm font-semibold text-blue-600 hover:bg-blue-100"
+>
+  Edit Schedule
 </button>
 
                   </div>
@@ -851,24 +1197,28 @@ function handleFileChange(event: React.ChangeEvent<HTMLInputElement>) {
           </div>
         ))}
 
-        {selectedFile && mediaPreview && (
-          <div className="mt-4">
-            <h3 className="mb-2 font-semibold">Attached Media</h3>
-            {selectedFile.type.startsWith("image/") ? (
-              <img
-                src={mediaPreview}
-                alt="Post preview"
-                className="max-h-64 w-full rounded-lg object-contain"
-              />
-            ) : (
-              <video
-                src={mediaPreview}
-                controls
-                className="max-h-64 w-full rounded-lg"
-              />
-            )}
-          </div>
-        )}
+{mediaPreview && (
+  <div className="mt-4">
+    <h3 className="mb-2 font-semibold">Attached Media</h3>
+
+    {(selectedFile?.type.startsWith("video/") ||
+      /\.(mp4|webm|ogg|mov|m4v)$/i.test(
+        selectedFile?.name || existingMediaName
+      )) ? (
+      <video
+        src={mediaPreview}
+        controls
+        className="max-h-64 w-full rounded-lg"
+      />
+    ) : (
+      <img
+        src={mediaPreview}
+        alt="Post preview"
+        className="max-h-64 w-full rounded-lg object-contain"
+      />
+    )}
+  </div>
+)}
       </div>
 
       <button
@@ -878,11 +1228,19 @@ function handleFileChange(event: React.ChangeEvent<HTMLInputElement>) {
         Back to Edit
       </button>
       <button
-  onClick={savePost}
+ onClick={() => savePost(true)}
   className="mt-3 w-full rounded-xl border border-blue-200 bg-blue-50 px-5 py-3 font-semibold text-blue-700 hover:bg-blue-100"
 >
   Save Draft
 </button>
+{scheduledDate && (
+  <button
+    onClick={() => savePost(false)}
+    className="mt-3 w-full rounded-xl bg-blue-600 px-5 py-3 font-semibold text-white"
+  >
+    Schedule Post
+  </button>
+)}
     </div>
   </div>
 )}
@@ -987,43 +1345,49 @@ function handleFileChange(event: React.ChangeEvent<HTMLInputElement>) {
     ))}
   </div>
 )}
-{mediaPreview && selectedFile && (
-
+{mediaPreview && (
   <div className="mt-4 rounded-xl border border-slate-200 p-3">
     <p className="mb-2 text-sm font-semibold text-slate-700">
       Media Preview
     </p>
 
-    {selectedFile.type.startsWith("image/") ? (
-      <img
-        src={mediaPreview}
-        alt="Selected media preview"
-        className="max-h-64 w-full rounded-lg object-contain"
-      />
-    ) : (
+    {(selectedFile?.type.startsWith("video/") ||
+      /\.(mp4|webm|ogg|mov|m4v)$/i.test(
+        selectedFile?.name || existingMediaName
+      )) ? (
       <video
         src={mediaPreview}
         controls
         className="max-h-64 w-full rounded-lg"
       />
+    ) : (
+      <img
+        src={mediaPreview}
+        alt="Media preview"
+        className="max-h-64 w-full rounded-lg object-contain"
+      />
     )}
 
     <p className="mt-2 text-xs text-slate-500">
-      {selectedFile.name}
+      {selectedFile?.name || existingMediaName}
     </p>
-    <button
-  type="button"
-  onClick={() => {
-    setSelectedFile(null);
-    setMediaPreview("");
-    if (fileInputRef.current) {
-      fileInputRef.current.value = "";
-    }
-  }}
-  className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm font-semibold text-red-600 hover:bg-red-100"
->
-  Remove Media
-</button>
+
+    {selectedFile && (
+      <button
+        type="button"
+        onClick={() => {
+          setSelectedFile(null);
+          setMediaPreview("");
+          setExistingMediaName("");
+          if (fileInputRef.current) {
+            fileInputRef.current.value = "";
+          }
+        }}
+        className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm font-semibold text-red-600 hover:bg-red-100"
+      >
+        Remove Media
+      </button>
+    )}
   </div>
 )}
     <div className="mt-5 rounded-xl border border-slate-200 p-4">
