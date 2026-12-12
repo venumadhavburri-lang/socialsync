@@ -1,8 +1,11 @@
 
 "use client";
 
+/* eslint-disable @next/next/no-img-element */
+
 import { useEffect, useState, useRef } from "react";
 import { useRouter } from "next/navigation";
+import Image from "next/image";
 import {
   FaFacebookF,
   FaInstagram,
@@ -13,6 +16,34 @@ import {
 import { FaXTwitter } from "react-icons/fa6";
 import { supabase } from "./lib/supabase";
 import { SiThreads } from "react-icons/si";
+
+type PostStatus = "Draft" | "Scheduled";
+
+interface SavedPost {
+  id: number;
+  caption: string;
+  platforms: string[];
+  platformCaptions: Record<string, string>;
+  mediaName: string;
+  mediaPath?: string | null;
+  mediaUrl?: string;
+  createdAt: string;
+  scheduledDate: string;
+  scheduledTime: string;
+  status: PostStatus;
+}
+
+interface PostRow {
+  local_id: string | number;
+  caption?: string | null;
+  platforms?: string[] | null;
+  platform_captions?: Record<string, string> | null;
+  media_name?: string | null;
+  media_url?: string | null;
+  created_at?: string | null;
+  scheduled_at?: string | null;
+  status?: string | null;
+}
 
 
 const platforms = [
@@ -67,12 +98,11 @@ const [selectedFile, setSelectedFile] = useState<File | null>(null);
 const [mediaPreview, setMediaPreview] = useState("");
 const [existingMediaName, setExistingMediaName] = useState("");
 const [selectedPlatforms, setSelectedPlatforms] = useState<string[]>([]);
-const [connectedPlatforms, setConnectedPlatforms] = useState<string[]>([]);
 const [platformCaptions, setPlatformCaptions] = useState<Record<string, string>>({});
-const [savedPosts, setSavedPosts] = useState<any[]>([]);
+const [savedPosts, setSavedPosts] = useState<SavedPost[]>([]);
 const [searchTerm, setSearchTerm] = useState("");
 const [postFilter, setPostFilter] = useState("All");
-const filteredPosts = savedPosts.filter((post: any) => {
+const filteredPosts = savedPosts.filter((post) => {
   const matchesSearch = (post.caption || "")
     .toLowerCase()
     .includes(searchTerm.toLowerCase());
@@ -82,13 +112,17 @@ const filteredPosts = savedPosts.filter((post: any) => {
 
   return matchesSearch && matchesFilter;
 });
-const [calendarMonth, setCalendarMonth] = useState(new Date(2026, 11, 10));
-const [selectedCalendarDate, setSelectedCalendarDate] = useState(new Date(2026, 11, 10));
+const [calendarMonth, setCalendarMonth] = useState(() => new Date(2026, 11, 12));
+const [selectedCalendarDate, setSelectedCalendarDate] = useState(() => new Date(2026, 11, 12));
 const [editingPostId, setEditingPostId] = useState<number | null>(null);
 useEffect(() => {
-  const today = new Date();
-  setCalendarMonth(today);
-  setSelectedCalendarDate(today);
+  const frame = window.requestAnimationFrame(() => {
+    const today = new Date();
+    setCalendarMonth(today);
+    setSelectedCalendarDate(today);
+  });
+
+  return () => window.cancelAnimationFrame(frame);
 }, []);
 
 useEffect(() => {
@@ -108,7 +142,7 @@ async function loadPosts() {
   }
 
   const formattedPosts = await Promise.all(
-    (data || []).map(async (post: any) => {
+    (data || []).map(async (post: PostRow) => {
       const scheduled = post.scheduled_at
         ? new Date(post.scheduled_at)
         : null;
@@ -137,7 +171,7 @@ async function loadPosts() {
         mediaName: post.media_name || "",
         mediaPath: post.media_url || "",
         mediaUrl,
-        createdAt: post.created_at,
+        createdAt: post.created_at || "",
         scheduledDate: scheduled
           ? `${scheduled.getFullYear()}-${String(scheduled.getMonth() + 1).padStart(2, "0")}-${String(scheduled.getDate()).padStart(2, "0")}`
           : "",
@@ -145,7 +179,7 @@ async function loadPosts() {
           ? `${String(scheduled.getHours()).padStart(2, "0")}:${String(scheduled.getMinutes()).padStart(2, "0")}`
           : "10:00",
         status:
-          post.status === "scheduled" ? "Scheduled" : "Draft",
+          post.status === "scheduled" ? "Scheduled" as const : "Draft" as const,
       };
     })
   );
@@ -260,7 +294,7 @@ async function savePost(isDraft = false) {
     mediaPath = uploadData.path;
   }
 
-  const newPost = {
+  const newPost: SavedPost = {
     id: postId,
     caption,
     platforms: selectedPlatforms,
@@ -301,7 +335,7 @@ async function savePost(isDraft = false) {
   let updatedPosts;
 
   if (editingPostId !== null) {
-    updatedPosts = savedPosts.map((post: any) =>
+    updatedPosts = savedPosts.map((post) =>
       post.id === editingPostId ? newPost : post
     );
   } else {
@@ -332,7 +366,7 @@ async function savePost(isDraft = false) {
   setShowPreview(false);
 }
 
-function editPost(post: any) {
+function editPost(post: SavedPost) {
   setEditingPostId(post.id);
   setCaption(post.caption || "");
   setSelectedPlatforms(post.platforms || []);
@@ -367,7 +401,7 @@ async function deletePost(postId: number) {
   }
 
   const updatedPosts = savedPosts.filter(
-    (post: any) => post.id !== postId
+    (post) => post.id !== postId
   );
 
   localStorage.setItem(
@@ -590,7 +624,7 @@ if (!authChecked) {
     </div>
   ) : (
     <div className="space-y-3">
-{savedPosts.map((post: any) => (
+{savedPosts.map((post) => (
         <div
           key={post.id}
           className="rounded-xl border border-slate-200 p-4"
@@ -714,7 +748,7 @@ if (!authChecked) {
       </div>
     ) : (
       <div className="space-y-4">
-{filteredPosts.map((post: any) => (
+{filteredPosts.map((post) => (
           <div
             key={post.id}
             className="rounded-xl border border-slate-200 p-4"
@@ -867,7 +901,7 @@ if (!authChecked) {
         Selected Date: {selectedCalendarDate.toLocaleDateString()}
       </h3>
 <div className="mt-3 space-y-3">
-  {savedPosts.filter((post: any) => {
+  {savedPosts.filter((post) => {
     const date = selectedCalendarDate;
     const selectedDate =
       `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
@@ -879,14 +913,14 @@ if (!authChecked) {
     </p>
   ) : (
     savedPosts
-      .filter((post: any) => {
+      .filter((post) => {
         const date = selectedCalendarDate;
         const selectedDate =
           `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 
         return post.status === "Scheduled" && post.scheduledDate === selectedDate;
       })
-      .map((post: any) => (
+      .map((post) => (
         <div key={post.id} className="rounded-xl border border-blue-200 bg-blue-50 p-4">
           <p className="font-semibold">{post.caption}</p>
           <p className="mt-2 text-sm text-slate-600">
@@ -913,11 +947,11 @@ if (!authChecked) {
               </p>
             </div>
             <span className="rounded-full bg-blue-50 px-3 py-1 text-sm font-semibold text-blue-700">
-              {savedPosts.filter((post: any) => post.status === "Scheduled").length} Scheduled
+              {savedPosts.filter((post) => post.status === "Scheduled").length} Scheduled
             </span>
           </div>
 
-          {savedPosts.filter((post: any) => post.status === "Scheduled").length === 0 ? (
+          {savedPosts.filter((post) => post.status === "Scheduled").length === 0 ? (
             <div className="py-12 text-center">
               <h3 className="font-semibold">No scheduled posts yet</h3>
               <p className="mt-2 text-sm text-slate-500">
@@ -927,8 +961,8 @@ if (!authChecked) {
           ) : (
             <div className="space-y-4">
               {savedPosts
-                .filter((post: any) => post.status === "Scheduled")
-                .map((post: any) => (
+                .filter((post) => post.status === "Scheduled")
+                .map((post) => (
                   <div
                     key={post.id}
                     className="rounded-xl border border-slate-200 p-4"
@@ -973,7 +1007,7 @@ if (!authChecked) {
       return;
     }
 
-    const updatedPosts = savedPosts.map((item: any) =>
+    const updatedPosts: SavedPost[] = savedPosts.map((item) =>
       item.id === post.id
         ? {
             ...item,
@@ -1037,7 +1071,7 @@ if (!authChecked) {
           className="rounded-xl border border-slate-200 p-5"
         >
 <div className="mb-3 text-3xl">
-  <img src={platform.logo} alt={platform.name} className="h-10 w-10" />
+  <Image src={platform.logo} alt={platform.name} width={40} height={40} unoptimized className="h-10 w-10" />
 </div>
 
           <h3 className="font-bold">{platform.name}</h3>
@@ -1085,15 +1119,15 @@ if (!authChecked) {
         { label: "Total Posts", value: savedPosts.length },
         {
           label: "Draft Posts",
-          value: savedPosts.filter((p: any) => p.status === "Draft").length
+          value: savedPosts.filter((p) => p.status === "Draft").length
         },
         {
           label: "Scheduled Posts",
-          value: savedPosts.filter((p: any) => p.status === "Scheduled").length
+          value: savedPosts.filter((p) => p.status === "Scheduled").length
         },
         {
           label: "Platforms Used",
-          value: new Set(savedPosts.flatMap((p: any) => p.platforms || [])).size
+          value: new Set(savedPosts.flatMap((p) => p.platforms || [])).size
         }
       ].map((item) => (
         <div key={item.label} className="rounded-xl border border-slate-200 bg-slate-50 p-5">
@@ -1107,7 +1141,7 @@ if (!authChecked) {
       <h3 className="font-bold">Platform Activity</h3>
 
       {["Facebook", "Instagram", "X", "Threads", "YouTube", "LinkedIn"].map((platform) => {
-        const count = savedPosts.filter((post: any) =>
+        const count = savedPosts.filter((post) =>
           (post.platforms || []).includes(platform)
         ).length;
 
@@ -1115,7 +1149,7 @@ if (!authChecked) {
           1,
           ...["Facebook", "Instagram", "X", "Threads", "YouTube", "LinkedIn"].map(
             (name) =>
-              savedPosts.filter((post: any) =>
+              savedPosts.filter((post) =>
                 (post.platforms || []).includes(name)
               ).length
           )
