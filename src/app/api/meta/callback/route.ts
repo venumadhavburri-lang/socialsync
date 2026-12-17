@@ -5,7 +5,6 @@ import { createClient } from "@supabase/supabase-js";
 import { createSupabaseServerClient } from "@/app/lib/supabase-server";
 import { encryptToken } from "@/app/lib/meta-crypto";
 
-export const runtime = "nodejs";
 
 const GRAPH_VERSION = "v27.0";
 
