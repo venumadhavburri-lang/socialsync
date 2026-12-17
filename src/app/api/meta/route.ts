@@ -6,8 +6,9 @@ import { randomBytes } from "crypto";
 export async function GET() {
   const appId = process.env.META_APP_ID;
   const redirectUri = process.env.META_REDIRECT_URI;
+  const configId = process.env.META_LOGIN_CONFIG_ID;
 
-  if (!appId || !redirectUri) {
+  if (!appId || !redirectUri || !configId) {
     return NextResponse.json(
       { error: "Meta environment variables are missing." },
       { status: 500 }
@@ -27,16 +28,10 @@ export async function GET() {
 
   const params = new URLSearchParams({
     client_id: appId,
+    config_id: configId,
     redirect_uri: redirectUri,
     state,
     response_type: "code",
-    scope: [
-      "public_profile",
-      "pages_show_list",
-      "pages_read_engagement",
-      "instagram_basic",
-      "instagram_content_publish",
-    ].join(","),
   });
 
   return NextResponse.redirect(

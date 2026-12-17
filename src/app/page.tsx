@@ -1084,11 +1084,19 @@ if (!authChecked) {
             <span className="text-xs text-slate-500">Not connected</span>
 
             <button
-              onClick={() =>
-                alert(
-                  `${platform.name} OAuth connection will be integrated in a later development stage.`
-                )
-              }
+            onClick={() => {
+  if (
+    platform.name === "Facebook" ||
+    platform.name === "Instagram"
+  ) {
+    window.location.href = "/api/meta";
+    return;
+  }
+
+  alert(
+    `${platform.name} OAuth connection will be integrated in a later development stage.`
+  );
+}}
               className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700"
             >
               Connect
