@@ -107,6 +107,22 @@ export async function GET(request: NextRequest) {
     const userAccessToken = tokenData.access_token as string;
 
     // 3. Retrieve Facebook Pages and linked Instagram accounts.
+    const permissionsUrl = new URL(
+  `https://graph.facebook.com/${GRAPH_VERSION}/me/permissions`
+);
+
+permissionsUrl.searchParams.set("access_token", userAccessToken);
+
+const permissionsResponse = await fetch(permissionsUrl.toString(), {
+  cache: "no-store",
+});
+
+const permissionsData = await permissionsResponse.json();
+
+console.log(
+  "META GRANTED PERMISSIONS:",
+  JSON.stringify(permissionsData)
+);
     const pagesUrl = new URL(
       `https://graph.facebook.com/${GRAPH_VERSION}/me/accounts`
     );
