@@ -5,6 +5,8 @@ import { createClient } from "@supabase/supabase-js";
 import { createSupabaseServerClient } from "@/app/lib/supabase-server";
 import { encryptToken } from "@/app/lib/meta-crypto";
 
+export const runtime = "nodejs";
+
 const GRAPH_VERSION = "v27.0";
 
 type MetaPage = {
@@ -43,6 +45,7 @@ export async function GET(request: NextRequest) {
   };
 
   if (metaError) {
+    console.error("Meta authorization error:", metaError);
     return fail("Meta authorization was cancelled or rejected.");
   }
 
@@ -68,6 +71,7 @@ export async function GET(request: NextRequest) {
   try {
     // 1. Identify the logged-in SocialSync user.
     const supabase = await createSupabaseServerClient();
+
     const {
       data: { user },
       error: authError,
@@ -77,7 +81,7 @@ export async function GET(request: NextRequest) {
       return fail("Please log in to SocialSync before connecting Meta.");
     }
 
-    // 2. Exchange the authorization code for a Meta access token.
+    // 2. Exchange authorization code for Meta access token.
     const tokenParams = new URLSearchParams({
       client_id: appId,
       client_secret: appSecret,
@@ -93,13 +97,17 @@ export async function GET(request: NextRequest) {
     const tokenData = await tokenResponse.json();
 
     if (!tokenResponse.ok || !tokenData.access_token) {
-      console.error("Meta token exchange failed:", tokenData.error);
+      console.error(
+        "Meta token exchange failed:",
+        tokenData.error?.message || "Unknown token exchange error"
+      );
+
       return fail("Meta token exchange failed.");
     }
 
     const userAccessToken = tokenData.access_token as string;
 
-    // 3. Retrieve Facebook Pages and their linked Instagram accounts.
+    // 3. Retrieve Facebook Pages and linked Instagram accounts.
     const pagesUrl = new URL(
       `https://graph.facebook.com/${GRAPH_VERSION}/me/accounts`
     );
@@ -108,6 +116,7 @@ export async function GET(request: NextRequest) {
       "fields",
       "id,name,access_token,instagram_business_account{id,username}"
     );
+
     pagesUrl.searchParams.set("access_token", userAccessToken);
 
     const pagesResponse = await fetch(pagesUrl.toString(), {
@@ -116,8 +125,44 @@ export async function GET(request: NextRequest) {
 
     const pagesData = await pagesResponse.json();
 
+    // Safe diagnostic logs: never log access tokens.
+    console.log("META PAGES API STATUS:", pagesResponse.status);
+
+    console.log(
+      "META PAGES API DEBUG:",
+      JSON.stringify({
+        error: pagesData.error
+          ? {
+              message: pagesData.error.message,
+              type: pagesData.error.type,
+              code: pagesData.error.code,
+              subcode: pagesData.error.error_subcode,
+            }
+          : null,
+
+        pageCount: Array.isArray(pagesData.data)
+          ? pagesData.data.length
+          : null,
+
+        pages: Array.isArray(pagesData.data)
+          ? pagesData.data.map((page: MetaPage) => ({
+              id: page.id,
+              name: page.name,
+              hasPageToken: Boolean(page.access_token),
+              hasInstagram: Boolean(
+                page.instagram_business_account?.id
+              ),
+            }))
+          : [],
+      })
+    );
+
     if (!pagesResponse.ok || !Array.isArray(pagesData.data)) {
-      console.error("Meta Pages retrieval failed:", pagesData.error);
+      console.error(
+        "Meta Pages retrieval failed:",
+        pagesData.error?.message || "Invalid Pages response"
+      );
+
       return fail("Unable to retrieve your Facebook Pages.");
     }
 
@@ -129,19 +174,25 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    // 4. Create a server-only Supabase client.
-    const admin = createClient(supabaseUrl, serviceRoleKey, {
-      auth: {
-        autoRefreshToken: false,
-        persistSession: false,
-      },
-    });
+    // 4. Create server-only Supabase admin client.
+    const admin = createClient(
+      supabaseUrl,
+      serviceRoleKey,
+      {
+        auth: {
+          autoRefreshToken: false,
+          persistSession: false,
+        },
+      }
+    );
 
-    // 5. Prepare encrypted Facebook and Instagram account records.
+    // 5. Prepare encrypted Facebook and Instagram records.
     const expiresIn = Number(tokenData.expires_in);
-    const tokenExpiresAt = Number.isFinite(expiresIn) && expiresIn > 0
-      ? new Date(Date.now() + expiresIn * 1000).toISOString()
-      : null;
+
+    const tokenExpiresAt =
+      Number.isFinite(expiresIn) && expiresIn > 0
+        ? new Date(Date.now() + expiresIn * 1000).toISOString()
+        : null;
 
     const accountRows = [];
 
@@ -152,6 +203,7 @@ export async function GET(request: NextRequest) {
 
       const encryptedPageToken = encryptToken(page.access_token);
 
+      // Facebook Page record.
       accountRows.push({
         user_id: user.id,
         platform: "facebook",
@@ -165,6 +217,7 @@ export async function GET(request: NextRequest) {
         },
       });
 
+      // Instagram professional account record.
       const instagram = page.instagram_business_account;
 
       if (instagram?.id) {
@@ -189,19 +242,28 @@ export async function GET(request: NextRequest) {
       return fail("No usable Facebook or Instagram accounts were found.");
     }
 
-    // 6. Save records using the server-only service-role client.
-   const { error: insertError } = await admin
-  .from("social_accounts")
-  .upsert(accountRows, {
-    onConflict: "user_id,platform,account_id",
-  });
+    // 6. Save accounts in Supabase.
+    const { error: insertError } = await admin
+      .from("social_accounts")
+      .upsert(accountRows, {
+        onConflict: "user_id,platform,account_id",
+      });
 
     if (insertError) {
-      console.error("Saving Meta accounts failed:", insertError);
+      console.error(
+        "Saving Meta accounts failed:",
+        insertError.message
+      );
+
       return fail("Unable to save your connected Meta accounts.");
     }
 
-    // 7. Return to SocialSync.
+    console.log(
+      "Meta accounts saved successfully:",
+      accountRows.map((account) => account.platform)
+    );
+
+    // 7. Redirect back to SocialSync.
     const response = NextResponse.redirect(
       new URL("/?meta=connected", request.url)
     );
@@ -211,7 +273,11 @@ export async function GET(request: NextRequest) {
 
     return response;
   } catch (error) {
-    console.error("Meta callback failed:", error);
+    console.error(
+      "Meta callback failed:",
+      error instanceof Error ? error.message : "Unknown error"
+    );
+
     return fail("Unexpected Meta callback error.");
   }
 }
