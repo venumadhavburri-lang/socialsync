@@ -1144,24 +1144,29 @@ if (!authChecked) {
   );
 })()}
 
-            <button
-            onClick={() => {
-  if (
-    platform.name === "Facebook" ||
-    platform.name === "Instagram"
-  ) {
-    window.location.href = "/api/meta";
-    return;
-  }
+{!connectedAccounts.some(
+  (account) =>
+    account.platform.toLowerCase() === platform.name.toLowerCase()
+) && (
+  <button
+    onClick={() => {
+      if (
+        platform.name === "Facebook" ||
+        platform.name === "Instagram"
+      ) {
+        window.location.href = "/api/meta";
+        return;
+      }
 
-  alert(
-    `${platform.name} OAuth connection will be integrated in a later development stage.`
-  );
-}}
-              className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700"
-            >
-              Connect
-            </button>
+      alert(
+        `${platform.name} OAuth connection will be integrated in a later development stage.`
+      );
+    }}
+    className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700"
+  >
+    Connect
+  </button>
+)}
           </div>
         </div>
       ))}
