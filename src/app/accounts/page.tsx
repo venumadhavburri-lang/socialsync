@@ -33,6 +33,9 @@ export default function AccountsPage() {
         .from("social_accounts")
         .select("id, platform, account_id, account_name")
         .eq("user_id", user.id);
+        console.log("LOGGED IN USER ID:", user.id);
+console.log("ACCOUNTS DATA:", data);
+console.log("ACCOUNTS ERROR:", error);
 
       if (error) {
         setMessage("Unable to load accounts: " + error.message);
