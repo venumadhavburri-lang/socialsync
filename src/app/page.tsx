@@ -98,6 +98,42 @@ const [selectedFile, setSelectedFile] = useState<File | null>(null);
 const [mediaPreview, setMediaPreview] = useState("");
 const [existingMediaName, setExistingMediaName] = useState("");
 const [selectedPlatforms, setSelectedPlatforms] = useState<string[]>([]);
+type SocialAccount = {
+  id: string;
+  platform: string;
+  account_id: string;
+  account_name: string;
+};
+
+const [connectedAccounts, setConnectedAccounts] = useState<SocialAccount[]>([]);
+useEffect(() => {
+  async function loadConnectedAccounts() {
+    const {
+      data: { user },
+      error: authError,
+    } = await supabase.auth.getUser();
+
+    if (authError || !user) {
+      console.log("No logged-in user found.");
+      return;
+    }
+
+    const { data, error } = await supabase
+      .from("social_accounts")
+      .select("id, platform, account_id, account_name")
+      .eq("user_id", user.id);
+
+    if (error) {
+      console.error("Failed to load connected accounts:", error.message);
+      return;
+    }
+
+    setConnectedAccounts(data || []);
+    console.log("Homepage connected accounts:", data);
+  }
+
+  loadConnectedAccounts();
+}, []);
 const [platformCaptions, setPlatformCaptions] = useState<Record<string, string>>({});
 const [savedPosts, setSavedPosts] = useState<SavedPost[]>([]);
 const [searchTerm, setSearchTerm] = useState("");
@@ -1081,7 +1117,32 @@ if (!authChecked) {
           </p>
 
           <div className="mt-4 flex items-center justify-between gap-2">
-            <span className="text-xs text-slate-500">Not connected</span>
+            {(() => {
+  const platformAccounts = connectedAccounts.filter(
+    (account) =>
+      account.platform.toLowerCase() === platform.name.toLowerCase()
+  );
+
+  return (
+    <div className="flex flex-col gap-2">
+      <span
+        className={`text-xs font-semibold ${
+          platformAccounts.length
+            ? "text-green-600"
+            : "text-slate-500"
+        }`}
+      >
+        {platformAccounts.length ? "Connected" : "Not connected"}
+      </span>
+
+      {platformAccounts.map((account) => (
+        <span key={account.id} className="text-sm font-medium text-slate-700">
+          {account.account_name}
+        </span>
+      ))}
+    </div>
+  );
+})()}
 
             <button
             onClick={() => {
@@ -1107,7 +1168,7 @@ if (!authChecked) {
     </div>
 
     <p className="mt-6 rounded-lg bg-blue-50 p-3 text-sm text-blue-700">
-      Note: Real social media account authorization is not connected yet.
+      Note: Connected accounts are loaded from your SocialSync database.
     </p>
   </section>
 )}
