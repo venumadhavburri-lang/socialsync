@@ -623,21 +623,35 @@ if (!authChecked) {
                       <p className="text-xs text-slate-400">{platform.type}</p>
                     </div>
                   </div>
-                  <div className="mt-5 flex items-center justify-between">
-                    <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-500">
-                      Not connected
-                    </span>
-                    <button
-                      onClick={() => {
-                        setActivePage("Accounts");
-                        setShowComposer(false);
-                        setNotice(`${platform.name}: official API connection is not configured yet.`);
-                      }}
-                      className="text-sm font-semibold text-blue-600 hover:text-blue-800"
-                    >
-                      Connect →
-                    </button>
-                  </div>
+
+<div className="mt-5 flex items-center justify-between">
+  {connectedAccounts.some(
+    (account) =>
+      account.platform.toLowerCase() === platform.name.toLowerCase()
+  ) ? (
+    <span className="rounded-full bg-green-100 px-3 py-1 text-xs font-medium text-green-700">
+      Connected
+    </span>
+  ) : (
+    <>
+      <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-500">
+        Not connected
+      </span>
+
+      <button
+        onClick={() => {
+          setActivePage("Accounts");
+          setShowComposer(false);
+          setNotice(`${platform.name}: official API connection is not configured yet.`);
+        }}
+        className="text-sm font-semibold text-blue-600 hover:text-blue-800"
+      >
+        Connect →
+      </button>
+    </>
+  )}
+</div>
+
                 </div>
               ))}
             </div>
